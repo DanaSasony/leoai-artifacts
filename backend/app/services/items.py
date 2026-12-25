@@ -1,9 +1,11 @@
 import json
+import sqlite3
 from pathlib import Path
 from typing import BinaryIO
 
 from ..db import db
-from ..storage import stored_upload
+from ..storage import StoredFile, stored_upload
+from . import locks
 
 
 def user_exists(db_path: Path, user_id: int) -> bool:
@@ -26,25 +28,16 @@ def create_item(
     parameters_json: str | None,
     comment: str,
 ) -> dict:
-    with stored_upload(storage_dir, source) as f:
+    with stored_upload(storage_dir, source) as stored:
         with db(db_path) as connection:
             item_id = connection.execute(
                 """INSERT INTO items (name, type, revisionable, metadata, created_by)
                    VALUES (?, ?, ?, ?, ?)""",
                 (name, type, revisionable, json.dumps(metadata), user_id),
             ).lastrowid
-            connection.execute(
-                """INSERT INTO versions
-                   (item_id, number, filename, size, sha256, storage_path,
-                    prompt, parameters, comment, created_by)
-                   VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (item_id, filename, f.size, f.sha256, f.storage_path,
-                 prompt, parameters_json, comment, user_id),
-            )
-            connection.execute(
-                "INSERT INTO events (item_id, user_id, action) VALUES (?, ?, 'create')",
-                (item_id, user_id),
-            )
+            insert_version(connection, item_id, 1, user_id, stored, filename,
+                           prompt, parameters_json, comment)
+            locks.record_event(connection, item_id, user_id, "create")
     return {"id": item_id, "version": 1}
 
 
@@ -55,17 +48,18 @@ def list_items(db_path: Path, limit: int, offset: int) -> list[dict]:
                       (SELECT MAX(number) FROM versions WHERE item_id = items.id)
                           AS latest_version
                FROM items
-               ORDER BY created_at DESC, id DESC
+               ORDER BY (SELECT MAX(id) FROM events WHERE item_id = items.id) DESC, id DESC
                LIMIT ? OFFSET ?""",
             (limit, offset),
         )
-        items = []
-        for row in rows:
-            item = dict(row)
-            item["metadata"] = json.loads(item["metadata"])
-            item["revisionable"] = bool(item["revisionable"])
-            items.append(item)
-        return items
+        return [item_dict(row) for row in rows]
+
+
+def item_dict(row: sqlite3.Row) -> dict:
+    item = dict(row)
+    item["metadata"] = json.loads(item["metadata"])
+    item["revisionable"] = bool(item["revisionable"])
+    return item
 
 
 def get_file(db_path: Path, item_id: int, number: int) -> tuple[str, str] | None:
@@ -75,3 +69,80 @@ def get_file(db_path: Path, item_id: int, number: int) -> tuple[str, str] | None
             (item_id, number),
         ).fetchone()
         return None if row is None else (row["storage_path"], row["filename"])
+
+
+def insert_version(
+    connection: sqlite3.Connection, item_id: int, number: int, user_id: int,
+    stored: StoredFile, filename: str, prompt: str | None,
+    parameters_json: str | None, comment: str,
+) -> None:
+    connection.execute(
+        """INSERT INTO versions
+           (item_id, number, filename, size, sha256, storage_path,
+            prompt, parameters, comment, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (item_id, number, filename, stored.size, stored.sha256, stored.storage_path,
+         prompt, parameters_json, comment, user_id),
+    )
+
+
+def checkin(
+    db_path: Path, storage_dir: Path, item_id: int, user_id: int,
+    source: BinaryIO, filename: str, prompt: str | None,
+    parameters_json: str | None, comment: str, keep_lock: bool,
+) -> dict:
+    with stored_upload(storage_dir, source) as stored:
+        with db(db_path) as connection:
+            # Serialize ownership checks and version allocation after streaming.
+            connection.execute("BEGIN IMMEDIATE")
+            locks.require_holder(connection, item_id, user_id)
+            number = connection.execute(
+                "SELECT MAX(number) + 1 FROM versions WHERE item_id = ?", (item_id,)
+            ).fetchone()[0]
+            insert_version(connection, item_id, number, user_id, stored, filename,
+                           prompt, parameters_json, comment)
+            if not keep_lock:
+                connection.execute(
+                    "UPDATE items SET locked_by = NULL, locked_at = NULL WHERE id = ?",
+                    (item_id,),
+                )
+            locks.record_event(connection, item_id, user_id, "checkin")
+    return {"id": item_id, "version": number}
+
+
+def details_json(db_path: Path, item_id: int) -> str:
+    # One snapshot for lock and versions. SQLite embeds the original JSON
+    # numbers without converting engineering parameters to Python floats.
+    with db(db_path) as connection:
+        row = connection.execute(
+            """SELECT json_object(
+                   'id', i.id, 'name', i.name, 'type', i.type,
+                   'revisionable', json(CASE i.revisionable WHEN 1 THEN 'true' ELSE 'false' END),
+                   'metadata', json(i.metadata), 'locked_by', i.locked_by,
+                   'locked_at', i.locked_at, 'created_by', i.created_by,
+                   'created_at', i.created_at,
+                   'versions', (
+                       SELECT json_group_array(json_object(
+                           'id', id, 'item_id', item_id, 'number', number,
+                           'revision', revision, 'filename', filename, 'size', size,
+                           'sha256', sha256, 'prompt', prompt, 'parameters', json(parameters),
+                           'comment', comment, 'created_by', created_by, 'created_at', created_at
+                       ))
+                       FROM (SELECT * FROM versions WHERE item_id = i.id ORDER BY number DESC)
+                   )
+               ) FROM items AS i WHERE i.id = ?""",
+            (item_id,),
+        ).fetchone()
+        if row is None:
+            raise locks.ItemNotFound()
+        return row[0]
+
+
+def history(db_path: Path, item_id: int) -> list[dict]:
+    with db(db_path) as connection:
+        if not connection.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone():
+            raise locks.ItemNotFound()
+        rows = connection.execute(
+            "SELECT * FROM events WHERE item_id = ? ORDER BY id", (item_id,)
+        )
+        return [dict(row) for row in rows]

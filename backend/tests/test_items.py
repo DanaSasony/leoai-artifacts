@@ -36,13 +36,13 @@ def port(tmp_path: Path) -> Iterator[int]:
 
 
 def request(port: int, path: str, user: str | None = "1",
-            body: bytes | None = None) -> tuple[int, bytes]:
+            body: bytes | None = None, *, method: str | None = None) -> tuple[int, bytes]:
     headers = {} if user is None else {"X-User-Id": user}
     if body is not None:
         headers["Content-Type"] = "multipart/form-data; boundary=part"
     conn = HTTPConnection("127.0.0.1", port, timeout=5)
     try:
-        conn.request("POST" if body is not None else "GET", path, body, headers)
+        conn.request(method or ("POST" if body is not None else "GET"), path, body, headers)
         response = conn.getresponse()
         return response.status, response.read()
     finally:

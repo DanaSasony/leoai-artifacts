@@ -2,10 +2,10 @@ import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BeforeValidator
 
-from ..services import items
+from ..services import items, locks
 
 router = APIRouter(prefix="/items")
 
@@ -46,6 +46,10 @@ def decode_metadata(value: object) -> object:
     return value
 
 
+Parameters = Annotated[
+    str, Form(description='Enter plain text (e.g. Large) or JSON (e.g. {"load":500}).')
+]
+
 Metadata = Annotated[
     dict[str, str],
     BeforeValidator(decode_metadata),
@@ -67,12 +71,7 @@ def create_item(
     metadata: Metadata,
     revisionable: Annotated[bool, Form()] = False,
     prompt: Annotated[str, Form()] = "",
-    parameters: Annotated[
-        str,
-        Form(
-            description='Enter plain text (e.g. Large) or JSON (e.g. {"load":500}).',
-        ),
-    ] = "",
+    parameters: Parameters = "",
     comment: Annotated[str, Form()] = "",
 ) -> dict:
     if not name.strip() or not type.strip() or not file.filename:
@@ -109,3 +108,45 @@ def download(request: Request, user_id: UserId, id: PositiveId, n: PositiveId) -
         raise HTTPException(404, "File not found")
     display_name = filename.replace(chr(92), "/").split("/")[-1] or "download"
     return FileResponse(path, filename=display_name, media_type="application/octet-stream")
+
+
+@router.get("/{id}")
+def item_details(request: Request, id: PositiveId, user_id: UserId) -> Response:
+    return Response(items.details_json(request.app.state.db_path, id), media_type="application/json")
+
+
+@router.post("/{id}/checkout")
+def checkout(request: Request, id: PositiveId, user_id: UserId) -> dict:
+    return locks.checkout(request.app.state.db_path, id, user_id)
+
+
+@router.delete("/{id}/lock")
+def cancel_or_force_unlock(request: Request, id: PositiveId, user_id: UserId) -> dict:
+    """Cancel your own check-out. Admins can also remove another user's lock."""
+    return locks.unlock(request.app.state.db_path, id, user_id)
+
+
+@router.post("/{id}/versions", status_code=201)
+def checkin(
+    request: Request,
+    id: PositiveId,
+    user_id: UserId,
+    file: UploadFile,
+    keep_lock: Annotated[bool, Form()] = False,
+    prompt: Annotated[str, Form()] = "",
+    parameters: Parameters = "",
+    comment: Annotated[str, Form()] = "",
+) -> dict:
+    if not file.filename:
+        raise HTTPException(400, "Filename is required")
+    state = request.app.state
+    return items.checkin(
+        state.db_path, state.storage_dir, id, user_id, file.file, file.filename,
+        prompt=prompt or None, parameters_json=parameters_json(parameters),
+        comment=comment, keep_lock=keep_lock,
+    )
+
+
+@router.get("/{id}/history")
+def history(request: Request, id: PositiveId, user_id: UserId) -> list[dict]:
+    return items.history(request.app.state.db_path, id)

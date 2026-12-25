@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE INDEX IF NOT EXISTS events_by_item ON events(item_id, id);
+
 INSERT INTO users (id, name, role) VALUES
     (1, 'Alice', 'engineer'),
     (2, 'Bob', 'engineer'),
