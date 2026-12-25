@@ -197,3 +197,13 @@ def test_parameters_preserve_precision(port: int, tmp_path: Path) -> None:
     assert request(port, "/items", body=upload(parameters=parameters))[0] == 201
     with db(tmp_path / "items.db") as conn:
         assert conn.execute("SELECT parameters FROM versions").fetchone()[0] == parameters
+
+
+def test_frontend_and_api_share_origin(port: int) -> None:
+    status, html = request(port, "/", user=None)
+    assert status == 200
+    for asset in ("/app.js", "/style.css"):
+        assert asset.encode() in html
+        assert request(port, asset, user=None)[0] == 200
+    assert request(port, "/items")[0] == 200
+    assert request(port, "/docs", user=None)[0] == 200

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Artifact library · Leo</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="cube" viewBox="0 0 24 24">
+    <path d="M12 2 22 7.5v10L12 23 2 17.5v-10Z M2 7.5 12 13l10-5.5M12 13v10M7 5l10 5.5v4"/>
+  </symbol>
+</svg>
+<header><div class="bar">
+  <strong><svg><use href="#cube"/></svg>Leo</strong><span class="brand">Engineering workspace</span>
+  <label class="identity"><span>Acting as</span>
+    <select id="user" aria-label="Current user">
+      <option value="1">Alice · Engineer</option>
+      <option value="2">Bob · Engineer</option>
+      <option value="3">Morgan · Admin</option>
+    </select>
+  </label>
+</div></header>
+<main>
+  <div class="toolbar">
+    <h1>Artifact library</h1>
+    <button id="refresh" title="Refresh library" aria-label="Refresh library"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg></button>
+    <button class="primary" id="new">＋ New artifact</button>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <div class="workspace">
+    <aside>
+      <div class="asideTitle">Artifacts <small>Recent activity</small></div>
+      <div id="list">Loading…</div>
+      <nav id="pages" hidden><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></nav>
+    </aside>
+    <section id="panel" aria-label="Artifact details">
+      <div id="empty" hidden>
+        <svg viewBox="0 0 200 154" aria-hidden="true">
+          <path stroke="#9ab3cf" stroke-dasharray="3 5" d="M18 40h165M18 103h165M46 12v124M154 12v124"/>
+          <path fill="#dbe9fa" d="m46 40 54 29 54-29v63l-54 30-54-30Z"/>
+          <path fill="#f4f9ff" d="m46 40 54-29 54 29-54 29Z"/>
+          <path fill="#b4d2fb" d="M100 69v64l54-30V40Z"/>
+          <path d="M73 26 127 55v22M46 40l54 29 54-29M100 69v64"/>
+        </svg>
+        <h2>Start your library</h2>
+        <p>Upload a file to create its first version.</p>
+        <button class="primary" id="first">＋ New artifact</button>
+      </div>
+      <div id="detail" hidden>
+        <div id="summary"></div>
+        <div class="tabs"><button id="versions">Versions</button><button id="history">Activity</button></div>
+        <div id="records"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<dialog aria-labelledby="title">
+  <form id="upload">
+    <h2 id="title"></h2>
+    <fieldset id="creation">
+      <div class="pair">
+        <label>Name<input name="name" required placeholder="Mounting bracket"></label>
+        <label>Artifact type<input name="type" required list="types" placeholder="Choose or enter a type"></label>
+      </div>
+      <datalist id="types"></datalist>
+      <label class="check"><input name="revisionable" type="checkbox" value="true"> Revisionable artifact</label>
+      <div class="caption">Artifact metadata <button id="add" type="button">＋ Add field</button></div>
+      <div id="fields"></div>
+    </fieldset>
+    <label>File<input name="file" type="file" required></label>
+    <label>Generation prompt<textarea name="prompt" placeholder="What did you ask Leo to create?"></textarea></label>
+    <label>Parameters<input name="parameters" placeholder='Plain text or JSON, e.g. {"load":500}'></label>
+    <label>Version comment<input name="comment" placeholder="Describe this version"></label>
+    <label class="check" id="keep"><input name="keep_lock" type="checkbox" value="true"> Keep checked out after upload</label>
+    <p id="formError" role="alert" hidden></p>
+    <footer><button type="button" id="close">Cancel</button><button class="primary" id="submit">Upload</button></footer>
+  </form>
+</dialog>
+</body>
+</html>

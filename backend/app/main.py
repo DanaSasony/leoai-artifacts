@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from .db import initialize
 from .routes.items import router
@@ -27,6 +28,7 @@ def create_app(
     app.state.db_path = db_path
     app.state.storage_dir = storage_dir
     app.include_router(router)
+    app.mount("/", StaticFiles(directory=BASE_DIR.parent / "frontend", html=True), name="frontend")
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, exc: RequestValidationError) -> JSONResponse:
