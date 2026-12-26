@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Artifact library · Leo</title>
   <link rel="stylesheet" href="/style.css">
-  <script defer src="/app.js"></script>
+  <script defer src="/app.js?v=5"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -29,14 +29,39 @@
     <button id="refresh" title="Refresh library" aria-label="Refresh library"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg></button>
     <button class="primary" id="new">＋ New artifact</button>
   </div>
+  <form id="search" role="search">
+    <div class="searchBar">
+      <input type="search" name="q" aria-label="Search all versions" placeholder="Search names, filenames, metadata, prompts, parameters and comments">
+      <button type="button" id="filters" aria-controls="filterPanel" aria-expanded="false">Filters</button>
+      <button class="primary">Search</button>
+      <button type="button" id="clear">Clear</button>
+    </div>
+    <div id="filterPanel" hidden>
+      <div class="filterGrid">
+        <label>Category
+          <select id="filterCategory" name="type"><option value="">Any category</option></select>
+          <input id="filterCustom" hidden disabled placeholder="Exact category" aria-label="Custom category filter">
+        </label>
+        <label>Created by<select name="created_by"><option value="">Anyone</option></select></label>
+        <label>Checked out by<select name="locked_by"><option value="">Anyone or unlocked</option></select></label>
+      </div>
+      <div class="caption">Exact metadata matches <button type="button" id="addFilter">＋ Add field</button></div>
+      <div id="metadataFilters"></div>
+    </div>
+  </form>
   <p id="error" role="alert" hidden></p>
   <div class="workspace">
     <aside>
-      <div class="asideTitle">Artifacts <small>Recent activity</small></div>
+      <div class="asideTitle">Artifacts <small id="resultCount" role="status">Recent activity</small></div>
       <div id="list">Loading…</div>
       <nav id="pages" hidden><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></nav>
     </aside>
     <section id="panel" aria-label="Artifact details">
+      <div id="noMatches" hidden>
+        <h2>No matching artifacts</h2>
+        <p>Try another search or clear the filters.</p>
+        <button id="resetSearch">Show all artifacts</button>
+      </div>
       <div id="empty" hidden>
         <svg viewBox="0 0 200 154" aria-hidden="true">
           <path stroke="#9ab3cf" stroke-dasharray="3 5" d="M18 40h165M18 103h165M46 12v124M154 12v124"/>
@@ -63,10 +88,12 @@
     <fieldset id="creation">
       <div class="pair">
         <label>Name<input name="name" required placeholder="Mounting bracket"></label>
-        <label id="typeField">Artifact category<input name="type" required list="types" placeholder="Drawing, Report, …"></label>
+        <label id="typeField">Artifact category
+          <select id="category" name="type" required><option value="">Choose a category</option></select></label>
       </div>
-      <small id="categoryHelp">Choose a category or type your own. Each file keeps its original extension.</small>
-      <datalist id="types"></datalist>
+      <input id="custom" hidden disabled required placeholder="Enter a category" aria-label="Custom category">
+      <small id="categoryHelp">Choose a category or select Custom. Each file keeps its original extension.</small>
+
       <label class="check" id="revisionField"><input name="revisionable" type="checkbox" value="true"> Allow revision labels (A, B, C…)</label>
       <div class="caption">Artifact metadata <button id="add" type="button">＋ Add field</button></div>
       <div id="fields"></div>

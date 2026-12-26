@@ -41,16 +41,50 @@ def create_item(
     return {"id": item_id, "version": 1}
 
 
-def list_items(db_path: Path, limit: int, offset: int) -> list[dict]:
+def list_items(
+    db_path: Path, limit: int, offset: int, q: str, category: str,
+    created_by: int | None, locked_by: int | None, metadata: dict[str, str],
+) -> list[dict]:
+    conditions = []
+    params: list[str | int] = []
+    if q:
+        # Treat LIKE wildcards in filenames and engineering values literally.
+        term = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        conditions.append("""(
+            i.name LIKE ?1 ESCAPE '!'
+            OR EXISTS (SELECT 1 FROM json_each(i.metadata) WHERE value LIKE ?1 ESCAPE '!')
+            OR EXISTS (
+                SELECT 1 FROM versions v WHERE v.item_id = i.id AND (
+                    v.filename LIKE ?1 ESCAPE '!' OR v.prompt LIKE ?1 ESCAPE '!'
+                    OR v.comment LIKE ?1 ESCAPE '!' OR v.parameters LIKE ?1 ESCAPE '!'
+                    OR EXISTS (SELECT 1 FROM json_tree(v.parameters)
+                               WHERE atom LIKE ?1 ESCAPE '!')
+                )
+            )
+        )""")
+        params.append(f"%{term}%")
+    if category:
+        conditions.append("i.type = ?")
+        params.append(category)
+    if created_by is not None:
+        conditions.append("i.created_by = ?")
+        params.append(created_by)
+    if locked_by is not None:
+        conditions.append("i.locked_by = ?")
+        params.append(locked_by)
+    for key, value in metadata.items():
+        conditions.append("EXISTS (SELECT 1 FROM json_each(i.metadata) WHERE key = ? AND value = ?)")
+        params.extend([key, value])
+
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
     with db(db_path) as connection:
         rows = connection.execute(
-            """SELECT items.*,
-                      (SELECT MAX(number) FROM versions WHERE item_id = items.id)
-                          AS latest_version
-               FROM items
-               ORDER BY (SELECT MAX(id) FROM events WHERE item_id = items.id) DESC, id DESC
-               LIMIT ? OFFSET ?""",
-            (limit, offset),
+            f"""SELECT i.*,
+                       (SELECT MAX(number) FROM versions WHERE item_id = i.id) AS latest_version
+                FROM items i {where}
+                ORDER BY (SELECT MAX(id) FROM events WHERE item_id = i.id) DESC, i.id DESC
+                LIMIT ? OFFSET ?""",
+            [*params, limit, offset],
         )
         return [item_dict(row) for row in rows]
 

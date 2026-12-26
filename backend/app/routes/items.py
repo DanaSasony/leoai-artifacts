@@ -90,10 +90,23 @@ def create_item(
 def list_items(
     request: Request,
     user_id: UserId,
+    q: str = "",
+    type: str = "",
+    created_by: Annotated[int | None, Query(gt=0, le=2**63 - 1)] = None,
+    locked_by: Annotated[int | None, Query(gt=0, le=2**63 - 1)] = None,
     limit: Annotated[int, Query(gt=0, le=2**63 - 1)] = 50,
     offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
 ) -> list[dict]:
-    return items.list_items(request.app.state.db_path, limit, offset)
+    """Search across all versions. Add exact metadata filters such as meta.Size=Large."""
+    metadata = {
+        key.removeprefix("meta."): value
+        for key, value in request.query_params.items() if key.startswith("meta.")
+    }
+    if "" in metadata:
+        raise HTTPException(400, "Metadata filters require a key after meta.")
+    return items.list_items(
+        request.app.state.db_path, limit, offset, q.strip(), type, created_by, locked_by, metadata
+    )
 
 
 @router.get("/{id}/versions/{n}/file")

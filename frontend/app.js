@@ -3,10 +3,20 @@
 const $ = id => document.getElementById(id);
 const dialog = document.querySelector("dialog");
 const users = {1: "Alice", 2: "Bob", 3: "Morgan"};
-const types = new Set(["3D Model", "Drawing", "Calculation", "Simulation", "Report"]);
+const categories = ["3D Model", "Drawing", "Calculation", "Simulation", "Report"];
+for (const select of [$("category"), $("filterCategory")]) {
+  for (const category of categories) select.add(new Option(category, category));
+  select.add(new Option("Custom…", "__custom__"));
+}
+
+function toggleCustom(select, input) {
+  input.hidden = input.disabled = select.value !== "__custom__";
+}
+$("category").onchange = () => toggleCustom($("category"), $("custom"));
 const actions = {edit: "Edited details", release: "Released revision", create: "Created artifact", checkout: "Checked out", checkin: "Checked in",
                  cancel: "Canceled check-out", force_unlock: "Forced unlock"};
 const pageSize = 12;
+let filters = new URLSearchParams();
 let offset = 0;
 let selected = null;
 let activity = false;
@@ -55,10 +65,17 @@ function status(item) {
 async function load(id = selected, notice = "") {
   const current = ++requestId;
   message("error", notice);
-  $("detail").hidden = $("empty").hidden = true;
+  $("detail").hidden = $("empty").hidden = $("noMatches").hidden = true;
   try {
-    const rows = await read("?limit=" + (pageSize + 1) + "&offset=" + offset);
+    const query = new URLSearchParams(filters);
+    query.set("limit", pageSize + 1);
+    query.set("offset", offset);
+    const rows = await read("?" + query);
     if (current !== requestId) return;
+    if (!rows.length && offset) {
+      offset = 0;
+      return load(id, notice);
+    }
     const items = rows.slice(0, pageSize);
     selected = items.some(i => i.id === id) ? id : items[0]?.id;
     $("list").replaceChildren();
@@ -67,7 +84,6 @@ async function load(id = selected, notice = "") {
     $("next").disabled = rows.length <= pageSize;
     $("page").textContent = "Page " + (offset / pageSize + 1);
     for (const item of items) {
-      types.add(item.type);
       const row = button("", () => { activity = false; load(item.id); }, "row");
       row.setAttribute("aria-current", item.id === selected);
       const label = node("span");
@@ -77,9 +93,13 @@ async function load(id = selected, notice = "") {
       if (item.locked_by) row.append(node("small", status(item), "locked"));
       $("list").append(row);
     }
+    const searching = !!filters.toString();
+    $("resultCount").textContent = searching
+      ? (items.length ? "Showing " + (offset + 1) + "–" + (offset + items.length) : "0 matches")
+      : "Recent activity";
     if (!items.length) {
-      $("list").append(node("p", "No artifacts yet"));
-      $("empty").hidden = false;
+      $("list").append(node("p", searching ? "No results" : "No artifacts yet"));
+      $(searching ? "noMatches" : "empty").hidden = false;
       return;
     }
     const item = await read("/" + selected);
@@ -193,6 +213,7 @@ async function change(path, method, data) {
     const response = await api(path, method, data);
     const result = await response.json();
     if (form) dialog.close();
+    if (!path) clearFilters();
     offset = 0;
     activity = false;
     await load(result.id);
@@ -205,7 +226,7 @@ async function change(path, method, data) {
   }
 }
 
-function addField(key = "", value = "") {
+function addField(key = "", value = "", container = $("fields")) {
   const pair = node("div", "", "pair");
   for (const title of ["Key", "Value"]) {
     const input = node("input");
@@ -214,13 +235,17 @@ function addField(key = "", value = "") {
     input.setAttribute("aria-label", "Metadata " + title);
     pair.append(input);
   }
-  pair.append(button("Remove", () => pair.remove()));
-  $("fields").append(pair);
+  pair.append(button("Remove", () => {
+    pair.remove();
+    if (container === $("metadataFilters")) applySearch();
+  }));
+  container.append(pair);
 }
 
 function openForm(item, editing = false) {
   const checkingIn = !!item && !editing;
   $("upload").reset();
+  toggleCustom($("category"), $("custom"));
   message("formError");
   $("creation").hidden = $("creation").disabled = checkingIn;
   $("versionFields").hidden = $("versionFields").disabled = editing;
@@ -233,7 +258,6 @@ function openForm(item, editing = false) {
     for (const [key, value] of Object.entries(item.metadata)) addField(key, value);
   }
   if (!checkingIn && !$("fields").children.length) addField();
-  $("types").replaceChildren(...Array.from(types, type => new Option(type, type)));
   $("title").textContent = editing ? "Edit details" : item ? "Check in · " + item.name : "New artifact";
   $("submit").textContent = editing ? "Save changes" : item ? "Check in" : "Create artifact";
   $("upload").onsubmit = event => {
@@ -253,11 +277,83 @@ function openForm(item, editing = false) {
         const patch = {name: data.get("name"), metadata};
         return change("/" + item.id, "PATCH", JSON.stringify(patch));
       }
+      if (!$("custom").disabled) data.set("type", $("custom").value.trim());
       data.set("metadata", JSON.stringify(metadata));
     }
     change(item ? "/" + item.id + "/versions" : "", "POST", data);
   };
   dialog.showModal();
+}
+
+let searchTimer;
+function clearFilters() {
+  clearTimeout(searchTimer);
+  $("search").reset();
+  toggleCustom($("filterCategory"), $("filterCustom"));
+  $("metadataFilters").replaceChildren();
+  setFilters(new URLSearchParams());
+  $("filters").textContent = "Filters";
+  offset = 0;
+  activity = false;
+}
+
+for (const select of $("search").querySelectorAll("select:not(#filterCategory)")) {
+  for (const [id, name] of Object.entries(users)) select.add(new Option(name, id));
+}
+$("filters").onclick = () => {
+  const panel = $("filterPanel");
+  panel.hidden = !panel.hidden;
+  $("filters").setAttribute("aria-expanded", !panel.hidden);
+};
+$("addFilter").onclick = () => addField("", "", $("metadataFilters"));
+$("clear").onclick = $("resetSearch").onclick = () => {
+  clearFilters();
+  load(null);
+};
+$("search").onsubmit = event => {
+  event.preventDefault();
+  applySearch();
+};
+$("search").oninput = event => {
+  if (event.target.tagName === "SELECT") return;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(applySearch, 250);
+};
+$("search").onchange = event => {
+  if (event.target.tagName !== "SELECT") return;
+  toggleCustom($("filterCategory"), $("filterCustom"));
+  applySearch();
+};
+
+function setFilters(query) {
+  filters = query;
+  const url = new URL(location.href);
+  if (query.has("q")) url.searchParams.set("q", query.get("q"));
+  else url.searchParams.delete("q");
+  window.history.replaceState(null, "", url);
+}
+
+function applySearch() {
+  clearTimeout(searchTimer);
+  const query = new URLSearchParams();
+  const data = new FormData($("search"));
+  if (!$("filterCustom").disabled) data.set("type", $("filterCustom").value);
+  for (const [key, value] of data) {
+    if (value.trim()) query.set(key, value.trim());
+  }
+  for (const pair of $("metadataFilters").children) {
+    const key = pair.children[0].value.trim();
+    const value = pair.children[1].value;
+    if (!key && !value) continue;
+    if (!key || query.has("meta." + key)) return message("error", "Use a unique key for each metadata filter.");
+    query.set("meta." + key, value);
+  }
+  setFilters(query);
+  const count = Array.from(filters.keys()).length - Number(filters.has("q"));
+  $("filters").textContent = count ? "Filters (" + count + ")" : "Filters";
+  offset = 0;
+  activity = false;
+  load(null);
 }
 
 $("new").onclick = $("first").onclick = () => openForm(null);
@@ -269,4 +365,5 @@ $("prev").onclick = () => { offset -= pageSize; load(); };
 $("next").onclick = () => { offset += pageSize; load(); };
 $("versions").onclick = () => { activity = false; load(); };
 $("history").onclick = () => { activity = true; load(); };
-load();
+$("search").elements.q.value = new URLSearchParams(location.search).get("q") || "";
+applySearch();
