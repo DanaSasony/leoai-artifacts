@@ -189,4 +189,4 @@ def release_version(request: Request, id: PositiveId, n: PositiveId, user_id: Us
     try:
         return items.release(request.app.state.db_path, id, n, user_id)
     except items.ReleaseConflict as exc:
-        raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(409, {"message": str(exc), "locked_by": exc.locked_by}) from exc

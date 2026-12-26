@@ -20,6 +20,10 @@ def test_partial_search_includes_old_versions_and_metadata_values(port: int) -> 
 
     for fragment in ("rack", "itan", "ousin", "irfl", "nodiz", "ototy"):
         assert search(port, q=fragment) == [1], fragment
+    result, = read(port, "/items?q=airflow")
+    assert result["latest_version"] == 2
+    assert result["matching_versions"] == [1]
+    assert read(port, "/items?q=Titanium")[0]["matching_versions"] == []
     assert search(port, q="supplier") == []
     assert search(port, q=".ste") == [2, 1]
 

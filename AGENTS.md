@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Project
-Engineering Artifact Manager: a small PDM-like service. A time-boxed home task
+Engineering Artifact Manager. A time-boxed home task
 (a few hours), so favour a small, correct and readable solution.
 `SPEC.md` is the source of truth. Read it before any change.
 

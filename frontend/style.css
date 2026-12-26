@@ -100,3 +100,6 @@ footer { margin-top:22px; justify-content:flex-end }
   .filterGrid label { flex-basis:100%; margin:3px 0 }
   .searchBar button { flex:1 }
 }
+.checkoutGuide { display:flex; flex-wrap:wrap; align-items:center; gap:12px; background:#eef5ff; color:#314d72; padding:12px; border-radius:8px; font-size:13px }
+.checkoutGuide span { flex:1 1 220px }
+.match { color:var(--blue); font-weight:600 }

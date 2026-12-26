@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Artifact library · Leo</title>
-  <link rel="stylesheet" href="/style.css">
-  <script defer src="/app.js?v=5"></script>
+  <link rel="stylesheet" href="/style.css?v=6">
+  <script defer src="/app.js?v=6"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -99,11 +99,12 @@
       <div id="fields"></div>
     </fieldset>
     <fieldset id="versionFields">
-    <label>File<input name="file" type="file" required></label>
-    <label>Generation prompt<textarea name="prompt" placeholder="What did you ask Leo to create?"></textarea></label>
-    <label>Parameters<input name="parameters" placeholder='Plain text or JSON, e.g. {"load":500}'></label>
-    <label>Version comment<input name="comment" placeholder="Describe this version"></label>
-    <label class="check" id="keep"><input name="keep_lock" type="checkbox" value="true"> Keep checked out after upload</label>
+      <small id="uploadHint" hidden></small>
+      <label>File<input name="file" type="file" required></label>
+      <label>Generation prompt<textarea name="prompt" placeholder="What did you ask Leo to create?"></textarea></label>
+      <label>Parameters<input name="parameters" placeholder='Plain text or JSON, e.g. {"load":500}'></label>
+      <label>Version comment<input name="comment" placeholder="Describe this version"></label>
+      <label class="check" id="keep"><input name="keep_lock" type="checkbox" value="true"> Keep checked out after upload</label>
     </fieldset>
     <p id="formError" role="alert" hidden></p>
     <footer><button type="button" id="close">Cancel</button><button class="primary" id="submit">Upload</button></footer>

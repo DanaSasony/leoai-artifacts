@@ -47,9 +47,9 @@ async function api(path, method = "GET", body) {
   const response = await fetch("/items" + path, {method, body, headers});
   if (!response.ok) {
     const {detail} = await response.json().catch(() => ({}));
-    const reason = detail?.locked_by ? "Checked out by " + users[detail.locked_by]
-      : detail?.message || detail || "Request failed (" + response.status + ")";
-    throw new Error(reason);
+    const reason = detail?.message || detail || "Request failed (" + response.status + ")";
+    const ownerInfo = detail?.locked_by ? " · Checked out by " + users[detail.locked_by] : "";
+    throw new Error(reason + ownerInfo);
   }
   return response;
 }
@@ -89,6 +89,11 @@ async function load(id = selected, notice = "") {
       const label = node("span");
       label.append(node("b", item.name), node("small", item.type + " · #" + item.id));
       const version = node("span", "v" + item.latest_version, "version");
+      if (item.matching_versions.length) {
+        version.textContent = "Latest v" + item.latest_version;
+        const matches = item.matching_versions.map(n => "v" + n).join(", ");
+        label.append(node("small", "Matched " + matches, "match"));
+      }
       row.append(label, version);
       if (item.locked_by) row.append(node("small", status(item), "locked"));
       $("list").append(row);
@@ -105,14 +110,14 @@ async function load(id = selected, notice = "") {
     const item = await read("/" + selected);
     const events = activity ? await read("/" + selected + "/history") : null;
     if (current !== requestId) return;
-    render(item, events);
+    render(item, events, items.find(row => row.id === item.id).matching_versions);
     $("detail").hidden = false;
   } catch (error) {
     if (current === requestId) message("error", error.message + ". Refresh to retry.");
   }
 }
 
-function render(item, events) {
+function render(item, events, matches) {
   const summary = $("summary");
   const line = node("div", "", "line");
   line.append(node("small", item.type + "  ·  #" + item.id),
@@ -141,6 +146,13 @@ function render(item, events) {
     }, "danger"));
   }
   summary.append(controls);
+  if (owner(item)) {
+    const latest = item.versions[0];
+    const guide = node("div", "", "checkoutGuide");
+    guide.append(button("Download v" + latest.number, () => download(item.id, latest)),
+      node("span", "Edit the file locally, then choose Check in to upload a new version. Cancel check-out only releases the lock."));
+    summary.append(guide);
+  }
   $("versions").textContent = "Versions (" + item.versions.length + ")";
   $("versions").setAttribute("aria-pressed", !events);
   $("history").setAttribute("aria-pressed", !!events);
@@ -159,21 +171,25 @@ function render(item, events) {
         : "Check-in creates an unreleased version. Select Release revision to assign the next letter.";
       $("records").append(node("small", hint, "releaseHint"));
     }
-    for (const v of item.versions) $("records").append(versionCard(item, v));
+    for (const v of item.versions) $("records").append(versionCard(item, v, matches.includes(v.number)));
   }
 }
 
-function versionCard(item, v) {
+function versionCard(item, v, matched) {
   const card = node("article");
   const info = node("div");
   const size = v.size < 1024 ? v.size + " B" : (v.size / 1024).toFixed(1) + " KB";
   info.append(node("b", v.filename), node("small", [users[v.created_by], date(v.created_at), size].join(" · ")));
   if (v.comment) info.append(node("p", v.comment));
   const context = node("details");
+  context.open = matched;
+  if (matched) info.append(node("small", "Search match", "match"));
   context.append(node("summary", "Version details"));
-  for (const [title, value] of [["Generation prompt", v.prompt], ["Parameters", v.parameters], ["SHA-256", v.sha256]]) {
+  // Keep the original JSON spelling of numbers that exceed JS precision.
+  const parameters = typeof v.parameters === "string" ? v.parameters : v.parameters_json;
+  for (const [title, value] of [["Generation prompt", v.prompt], ["Parameters", parameters], ["SHA-256", v.sha256]]) {
     if (value != null) context.append(node("small", title),
-      node("pre", typeof value === "string" ? value : JSON.stringify(value, null, 2)));
+      node("pre", value));
   }
   info.append(context);
   const buttons = node("div", "", "versionActions");
@@ -252,6 +268,10 @@ function openForm(item, editing = false) {
   $("typeField").hidden = $("upload").elements.namedItem("type").disabled = editing;
   $("categoryHelp").hidden = $("revisionField").hidden = editing;
   $("keep").hidden = !checkingIn;
+  $("uploadHint").hidden = !checkingIn;
+  if (checkingIn) {
+    $("uploadHint").textContent = "Select your updated file. Earlier versions will remain available. Check-in releases the lock unless you keep it below.";
+  }
   $("fields").replaceChildren();
   if (editing) {
     $("upload").elements.namedItem("name").value = item.name;

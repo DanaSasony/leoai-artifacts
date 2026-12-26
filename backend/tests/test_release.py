@@ -59,7 +59,9 @@ def test_release_labels_in_release_order_only(port: int) -> None:
         status, data = request(port, path, method="POST")
         assert status == 200
         assert json.loads(data) == {"id": 1, "version": number, "revision": letter}
-        assert request(port, path, method="POST")[0] == 409
+        status, data = request(port, path, method="POST")
+        assert status == 409
+        assert json.loads(data)["detail"]["locked_by"] == 1
     item = read(port, ITEM)
     assert item["locked_by"] == 1
     assert item["versions"] == [dict(before[0], revision="A"), dict(before[1], revision="B")]

@@ -1,8 +1,9 @@
 # SPEC: Engineering Artifact Manager (v1)
 
 ## 1. Goal
-A lightweight, generic PDM-like service for engineering artifacts created inside Leo.
-Users can save, version, lock and quickly find artifacts. Any file type.
+Engineers in any discipline can save, version, lock and find artifacts created
+inside Leo. The service accepts any file type, including reports, datasets,
+calculations, diagrams and simulation results.
 
 ## 2. Users
 - Engineer: creates, edits and searches artifacts.
@@ -14,7 +15,7 @@ In: upload, versions, revisions (only for revisionable items), check-out/check-i
 read-only for non-owners, editable metadata, prompt and parameters per version,
 search, history, minimal web UI.
 
-Out: external integrations (CAD/PDM/PLM), real authentication, links between
+Out: external integrations, real authentication, links between
 artifacts, file preview, diff/merge, approval workflows, delete.
 
 ## 4. Data model

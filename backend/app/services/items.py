@@ -47,20 +47,22 @@ def list_items(
 ) -> list[dict]:
     conditions = []
     params: list[str | int] = []
+    matches = "'[]'"
     if q:
         # Treat LIKE wildcards in filenames and engineering values literally.
         term = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        matches = """(
+            SELECT json_group_array(v.number) FROM versions v
+            WHERE v.item_id = i.id AND (
+                v.filename LIKE ?1 ESCAPE '!' OR v.prompt LIKE ?1 ESCAPE '!'
+                OR v.comment LIKE ?1 ESCAPE '!' OR v.parameters LIKE ?1 ESCAPE '!'
+                OR EXISTS (SELECT 1 FROM json_tree(v.parameters) WHERE atom LIKE ?1 ESCAPE '!')
+            )
+        )"""
         conditions.append("""(
             i.name LIKE ?1 ESCAPE '!'
             OR EXISTS (SELECT 1 FROM json_each(i.metadata) WHERE value LIKE ?1 ESCAPE '!')
-            OR EXISTS (
-                SELECT 1 FROM versions v WHERE v.item_id = i.id AND (
-                    v.filename LIKE ?1 ESCAPE '!' OR v.prompt LIKE ?1 ESCAPE '!'
-                    OR v.comment LIKE ?1 ESCAPE '!' OR v.parameters LIKE ?1 ESCAPE '!'
-                    OR EXISTS (SELECT 1 FROM json_tree(v.parameters)
-                               WHERE atom LIKE ?1 ESCAPE '!')
-                )
-            )
+            OR i.matching_versions <> '[]'
         )""")
         params.append(f"%{term}%")
     if category:
@@ -79,9 +81,12 @@ def list_items(
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
     with db(db_path) as connection:
         rows = connection.execute(
-            f"""SELECT i.*,
+            f"""WITH candidates AS (
+                    SELECT i.*, {matches} AS matching_versions FROM items i
+                )
+                SELECT i.*,
                        (SELECT MAX(number) FROM versions WHERE item_id = i.id) AS latest_version
-                FROM items i {where}
+                FROM candidates i {where}
                 ORDER BY (SELECT MAX(id) FROM events WHERE item_id = i.id) DESC, i.id DESC
                 LIMIT ? OFFSET ?""",
             [*params, limit, offset],
@@ -91,6 +96,7 @@ def list_items(
 
 def item_dict(row: sqlite3.Row) -> dict:
     item = dict(row)
+    item["matching_versions"] = sorted(json.loads(item["matching_versions"]), reverse=True)
     item["metadata"] = json.loads(item["metadata"])
     item["revisionable"] = bool(item["revisionable"])
     return item
@@ -160,7 +166,7 @@ def details_json(db_path: Path, item_id: int) -> str:
                            'id', id, 'item_id', item_id, 'number', number,
                            'revision', revision, 'filename', filename, 'size', size,
                            'sha256', sha256, 'prompt', prompt, 'parameters', json(parameters),
-                           'comment', comment, 'created_by', created_by, 'created_at', created_at
+                           'parameters_json', parameters, 'comment', comment, 'created_by', created_by, 'created_at', created_at
                        ))
                        FROM (SELECT * FROM versions WHERE item_id = i.id ORDER BY number DESC)
                    )
@@ -197,7 +203,9 @@ def edit(db_path: Path, item_id: int, user_id: int, name: str | None,
 
 
 class ReleaseConflict(Exception):
-    pass
+    def __init__(self, message: str, locked_by: int | None) -> None:
+        super().__init__(message)
+        self.locked_by = locked_by
 
 
 def revision_label(number: int) -> str:
@@ -223,9 +231,9 @@ def release(db_path: Path, item_id: int, number: int, user_id: int) -> dict:
         if row["locked_by"] not in (None, user_id):
             raise locks.NotAllowed()
         if not row["revisionable"]:
-            raise ReleaseConflict("This item is not revisionable")
+            raise ReleaseConflict("This item is not revisionable", row["locked_by"])
         if row["revision"] is not None:
-            raise ReleaseConflict("This version has already been released")
+            raise ReleaseConflict("This version has already been released", row["locked_by"])
         count = connection.execute(
             "SELECT COUNT(revision) FROM versions WHERE item_id = ?", (item_id,)
         ).fetchone()[0]
