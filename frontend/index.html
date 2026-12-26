@@ -63,18 +63,21 @@
     <fieldset id="creation">
       <div class="pair">
         <label>Name<input name="name" required placeholder="Mounting bracket"></label>
-        <label>Artifact type<input name="type" required list="types" placeholder="Choose or enter a type"></label>
+        <label id="typeField">Artifact category<input name="type" required list="types" placeholder="Drawing, Report, …"></label>
       </div>
+      <small id="categoryHelp">Choose a category or type your own. Each file keeps its original extension.</small>
       <datalist id="types"></datalist>
-      <label class="check"><input name="revisionable" type="checkbox" value="true"> Revisionable artifact</label>
+      <label class="check" id="revisionField"><input name="revisionable" type="checkbox" value="true"> Allow revision labels (A, B, C…)</label>
       <div class="caption">Artifact metadata <button id="add" type="button">＋ Add field</button></div>
       <div id="fields"></div>
     </fieldset>
+    <fieldset id="versionFields">
     <label>File<input name="file" type="file" required></label>
     <label>Generation prompt<textarea name="prompt" placeholder="What did you ask Leo to create?"></textarea></label>
     <label>Parameters<input name="parameters" placeholder='Plain text or JSON, e.g. {"load":500}'></label>
     <label>Version comment<input name="comment" placeholder="Describe this version"></label>
     <label class="check" id="keep"><input name="keep_lock" type="checkbox" value="true"> Keep checked out after upload</label>
+    </fieldset>
     <p id="formError" role="alert" hidden></p>
     <footer><button type="button" id="close">Cancel</button><button class="primary" id="submit">Upload</button></footer>
   </form>

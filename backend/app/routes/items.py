@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Path, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BeforeValidator
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 
 from ..services import items, locks
 
@@ -150,3 +150,30 @@ def checkin(
 @router.get("/{id}/history")
 def history(request: Request, id: PositiveId, user_id: UserId) -> list[dict]:
     return items.history(request.app.state.db_path, id)
+
+
+class ItemEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = None
+    metadata: dict[str, str] | None = None
+
+
+@router.patch("/{id}")
+def edit_item(request: Request, id: PositiveId, user_id: UserId, changes: ItemEdit) -> dict:
+    """Update the supplied fields. An empty metadata object clears all keys."""
+    fields = changes.model_dump(exclude_unset=True)
+    if not fields or None in fields.values():
+        raise HTTPException(400, "Supply a name or metadata without null values")
+    name = changes.name.strip() if changes.name is not None else None
+    if name == "":
+        raise HTTPException(400, "Name cannot be blank")
+    return items.edit(request.app.state.db_path, id, user_id, name, changes.metadata)
+
+
+@router.post("/{id}/versions/{n}/release")
+def release_version(request: Request, id: PositiveId, n: PositiveId, user_id: UserId) -> dict:
+    """Permanently label this version with the next revision letter."""
+    try:
+        return items.release(request.app.state.db_path, id, n, user_id)
+    except items.ReleaseConflict as exc:
+        raise HTTPException(409, str(exc)) from exc

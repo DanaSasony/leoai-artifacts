@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const dialog = document.querySelector("dialog");
 const users = {1: "Alice", 2: "Bob", 3: "Morgan"};
 const types = new Set(["3D Model", "Drawing", "Calculation", "Simulation", "Report"]);
-const actions = {create: "Created artifact", checkout: "Checked out", checkin: "Checked in",
+const actions = {edit: "Edited details", release: "Released revision", create: "Created artifact", checkout: "Checked out", checkin: "Checked in",
                  cancel: "Canceled check-out", force_unlock: "Forced unlock"};
 const pageSize = 12;
 let offset = 0;
@@ -32,9 +32,9 @@ function message(id, text = "") {
 }
 
 async function api(path, method = "GET", body) {
-  const response = await fetch("/items" + path, {
-    method, body, headers: {"X-User-Id": $("user").value}
-  });
+  const headers = {"X-User-Id": $("user").value};
+  if (method === "PATCH") headers["Content-Type"] = "application/json";
+  const response = await fetch("/items" + path, {method, body, headers});
   if (!response.ok) {
     const {detail} = await response.json().catch(() => ({}));
     const reason = detail?.locked_by ? "Checked out by " + users[detail.locked_by]
@@ -111,6 +111,7 @@ function render(item, events) {
     controls.append(button("Check out", () => change(base + "/checkout", "POST"), "primary"));
   } else if (owner(item)) {
     controls.append(button("Check in", () => openForm(item), "primary"),
+      button("Edit details", () => openForm(item, true)),
       button("Cancel check-out", () => change(base + "/lock", "DELETE")));
   } else {
     controls.append(node("small", "Read only · Locked since " + date(item.locked_at)));
@@ -132,11 +133,17 @@ function render(item, events) {
       $("records").append(line);
     }
   } else {
-    for (const v of item.versions) $("records").append(versionCard(item.id, v));
+    if (item.revisionable && item.versions.some(v => !v.revision)) {
+      const hint = item.locked_by && !owner(item)
+        ? "Only " + users[item.locked_by] + " can release a revision while this artifact is checked out."
+        : "Check-in creates an unreleased version. Select Release revision to assign the next letter.";
+      $("records").append(node("small", hint, "releaseHint"));
+    }
+    for (const v of item.versions) $("records").append(versionCard(item, v));
   }
 }
 
-function versionCard(id, v) {
+function versionCard(item, v) {
   const card = node("article");
   const info = node("div");
   const size = v.size < 1024 ? v.size + " B" : (v.size / 1024).toFixed(1) + " KB";
@@ -149,8 +156,20 @@ function versionCard(id, v) {
       node("pre", typeof value === "string" ? value : JSON.stringify(value, null, 2)));
   }
   info.append(context);
-  card.append(node("span", "v" + v.number, "version"), info,
-    button("Download", () => download(id, v)));
+  const buttons = node("div", "", "versionActions");
+  buttons.append(button("Download", () => download(item.id, v)));
+  if (v.revision) {
+    info.prepend(node("span", "Rev " + v.revision, "badge revision"));
+  } else if (item.revisionable) {
+    info.prepend(node("span", "Unreleased", "badge busy revision"));
+    const release = button("Release revision", () => {
+      if (confirm("Release version " + v.number + " of " + item.name + "? This label is permanent."))
+        change("/" + item.id + "/versions/" + v.number + "/release", "POST");
+    });
+    release.disabled = !!item.locked_by && !owner(item);
+    buttons.append(release);
+  }
+  card.append(node("span", "v" + v.number, "version"), info, buttons);
   return card;
 }
 
@@ -169,7 +188,7 @@ async function change(path, method, data) {
   const form = dialog.open;
   const item = selected;
   $("submit").disabled = $("close").disabled = $("user").disabled = true;
-  $("summary").inert = true;
+  $("detail").inert = true;
   try {
     const response = await api(path, method, data);
     const result = await response.json();
@@ -182,14 +201,15 @@ async function change(path, method, data) {
     await load(item, error.message);
   } finally {
     $("submit").disabled = $("close").disabled = $("user").disabled = false;
-    $("summary").inert = false;
+    $("detail").inert = false;
   }
 }
 
-function addField() {
+function addField(key = "", value = "") {
   const pair = node("div", "", "pair");
   for (const title of ["Key", "Value"]) {
     const input = node("input");
+    input.value = title === "Key" ? key : value;
     input.placeholder = title;
     input.setAttribute("aria-label", "Metadata " + title);
     pair.append(input);
@@ -198,20 +218,28 @@ function addField() {
   $("fields").append(pair);
 }
 
-function openForm(item) {
+function openForm(item, editing = false) {
+  const checkingIn = !!item && !editing;
   $("upload").reset();
   message("formError");
-  $("creation").hidden = $("creation").disabled = !!item;
-  $("keep").hidden = !item;
+  $("creation").hidden = $("creation").disabled = checkingIn;
+  $("versionFields").hidden = $("versionFields").disabled = editing;
+  $("typeField").hidden = $("upload").elements.namedItem("type").disabled = editing;
+  $("categoryHelp").hidden = $("revisionField").hidden = editing;
+  $("keep").hidden = !checkingIn;
   $("fields").replaceChildren();
-  if (!item) addField();
+  if (editing) {
+    $("upload").elements.namedItem("name").value = item.name;
+    for (const [key, value] of Object.entries(item.metadata)) addField(key, value);
+  }
+  if (!checkingIn && !$("fields").children.length) addField();
   $("types").replaceChildren(...Array.from(types, type => new Option(type, type)));
-  $("title").textContent = item ? "Check in · " + item.name : "New artifact";
-  $("submit").textContent = item ? "Check in" : "Create artifact";
+  $("title").textContent = editing ? "Edit details" : item ? "Check in · " + item.name : "New artifact";
+  $("submit").textContent = editing ? "Save changes" : item ? "Check in" : "Create artifact";
   $("upload").onsubmit = event => {
     event.preventDefault();
     const data = new FormData(event.target);
-    if (!item) {
+    if (!checkingIn) {
       const fields = new Map();
       for (const row of $("fields").children) {
         const key = row.children[0].value.trim();
@@ -220,7 +248,12 @@ function openForm(item) {
         if (!key || fields.has(key)) return message("formError", "Give each metadata field a unique key.");
         fields.set(key, value);
       }
-      data.set("metadata", JSON.stringify(Object.fromEntries(fields)));
+      const metadata = Object.fromEntries(fields);
+      if (editing) {
+        const patch = {name: data.get("name"), metadata};
+        return change("/" + item.id, "PATCH", JSON.stringify(patch));
+      }
+      data.set("metadata", JSON.stringify(metadata));
     }
     change(item ? "/" + item.id + "/versions" : "", "POST", data);
   };
@@ -228,7 +261,7 @@ function openForm(item) {
 }
 
 $("new").onclick = $("first").onclick = () => openForm(null);
-$("add").onclick = addField;
+$("add").onclick = () => addField();
 $("close").onclick = () => dialog.close();
 dialog.oncancel = event => { if ($("submit").disabled) event.preventDefault(); };
 $("user").onchange = $("refresh").onclick = () => load();

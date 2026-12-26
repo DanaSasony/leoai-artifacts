@@ -146,3 +146,59 @@ def history(db_path: Path, item_id: int) -> list[dict]:
             "SELECT * FROM events WHERE item_id = ? ORDER BY id", (item_id,)
         )
         return [dict(row) for row in rows]
+
+
+def edit(db_path: Path, item_id: int, user_id: int, name: str | None,
+         metadata: dict[str, str] | None) -> dict:
+    with db(db_path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        locks.require_holder(connection, item_id, user_id)
+        connection.execute(
+            """UPDATE items SET name = COALESCE(?, name),
+               metadata = COALESCE(?, metadata) WHERE id = ?""",
+            (name, json.dumps(metadata) if metadata is not None else None, item_id),
+        )
+        locks.record_event(connection, item_id, user_id, "edit")
+    return {"id": item_id}
+
+
+class ReleaseConflict(Exception):
+    pass
+
+
+def revision_label(number: int) -> str:
+    """One-based labels A through Z, then AA, AB and so on."""
+    label = ""
+    while number:
+        number, digit = divmod(number - 1, 26)
+        label = chr(ord("A") + digit) + label
+    return label
+
+
+def release(db_path: Path, item_id: int, number: int, user_id: int) -> dict:
+    with db(db_path) as connection:
+        # Serialize label allocation with lock changes and other releases.
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """SELECT i.locked_by, i.revisionable, v.revision
+               FROM items i JOIN versions v ON v.item_id = i.id
+               WHERE i.id = ? AND v.number = ?""", (item_id, number),
+        ).fetchone()
+        if row is None:
+            raise locks.ItemNotFound()
+        if row["locked_by"] not in (None, user_id):
+            raise locks.NotAllowed()
+        if not row["revisionable"]:
+            raise ReleaseConflict("This item is not revisionable")
+        if row["revision"] is not None:
+            raise ReleaseConflict("This version has already been released")
+        count = connection.execute(
+            "SELECT COUNT(revision) FROM versions WHERE item_id = ?", (item_id,)
+        ).fetchone()[0]
+        revision = revision_label(count + 1)
+        connection.execute(
+            "UPDATE versions SET revision = ? WHERE item_id = ? AND number = ?",
+            (revision, item_id, number),
+        )
+        locks.record_event(connection, item_id, user_id, "release")
+    return {"id": item_id, "version": number, "revision": revision}

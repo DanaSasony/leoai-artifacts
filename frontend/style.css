@@ -78,7 +78,10 @@ footer { margin-top:22px; justify-content:flex-end }
   #summary,article,.event { padding:18px }
   .tabs { padding:0 18px }
   article { grid-template-columns:auto minmax(0,1fr) }
-  article button { grid-column:2; justify-self:start }
+  .versionActions { grid-column:2; justify-self:start }
   #empty { padding:30px 10px }
   dialog { padding:16px }
 }
+.versionActions { display:flex; gap:8px; flex-wrap:wrap }
+.revision { display:inline-block; margin-right:8px }
+.releaseHint { padding:14px 20px; background:#f6f8fc }
