@@ -61,7 +61,8 @@ def list_items(
         )"""
         conditions.append("""(
             i.name LIKE ?1 ESCAPE '!'
-            OR EXISTS (SELECT 1 FROM json_each(i.metadata) WHERE value LIKE ?1 ESCAPE '!')
+            OR EXISTS (SELECT 1 FROM json_each(i.metadata)
+                       WHERE key LIKE ?1 ESCAPE '!' OR value LIKE ?1 ESCAPE '!')
             OR i.matching_versions <> '[]'
         )""")
         params.append(f"%{term}%")

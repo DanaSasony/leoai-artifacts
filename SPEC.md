@@ -65,7 +65,7 @@ Errors: 400 invalid input or unknown user, 403 not allowed, 404 not found,
 
 ## 7. Search
 GET /items?q=&type=&created_by=&locked_by=&meta.<key>=<value>
-- q: partial match on name, filename, metadata values, prompt, parameters, comment.
+- q: partial match on name, filename, metadata keys and values, prompt, parameters, comment.
 - Filters combine with AND. Newest activity first. Paginated (limit, offset).
 - Use plain SQL (LIKE) in v1.
 

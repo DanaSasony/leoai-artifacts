@@ -24,7 +24,8 @@ def test_partial_search_includes_old_versions_and_metadata_values(port: int) -> 
     assert result["latest_version"] == 2
     assert result["matching_versions"] == [1]
     assert read(port, "/items?q=Titanium")[0]["matching_versions"] == []
-    assert search(port, q="supplier") == []
+    assert search(port, q="supplier") == [1]
+    assert search(port, q="unknown_key") == []
     assert search(port, q=".ste") == [2, 1]
 
 
@@ -71,3 +72,5 @@ def test_mixed_case_metadata_search(port: int) -> None:
         body = upload(metadata=json.dumps({"Size": size}))
         assert request(port, "/items", body=body)[0] == 201
     assert search(port, q="MEdium") == [2]
+    assert search(port, q="SiZ") == [3, 2, 1]
+    assert search(port, q="size", **{"meta.Size": "Medium"}) == [2]
