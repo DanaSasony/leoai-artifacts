@@ -66,7 +66,14 @@ input:not([type=checkbox]),textarea,#category { background:white; display:block;
 textarea { resize:vertical }
 .pair label { margin:0; flex:1; min-width:0 }
 .caption,.check { display:flex }
-.caption button,.pair button { font-size:12px; padding:5px 8px }
+.caption button { font-size:12px; padding:5px 8px }
+.pair button { flex:none; min-width:100px; white-space:nowrap }
+#fields button { min-width:144px; min-height:42px }
+@media(max-width:500px) {
+  #fields .pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #fields button { grid-column:1 / -1 }
+  #fields .pair + .pair { margin-top:14px }
+}
 footer { margin-top:22px; justify-content:flex-end }
 @media(max-width:740px) {
   .brand,.identity span { display:none }
