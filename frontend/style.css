@@ -87,6 +87,7 @@ footer { margin-top:22px; justify-content:flex-end }
 .releaseHint { padding:14px 20px; background:#f6f8fc }
 #search { margin-bottom:18px }
 .searchBar,.filterGrid { display:flex; gap:10px; align-items:center }
+.searchBar button { flex:none; min-width:104px; white-space:nowrap }
 #search input { margin:0 }
 #search #filterCustom { margin-top:6px }
 #search select { display:block; width:100%; background:white; color:var(--ink); border-color:#cdd7e5; font-weight:400; font-size:14px }
@@ -98,7 +99,7 @@ footer { margin-top:22px; justify-content:flex-end }
 @media(max-width:740px) {
   .searchBar,.filterGrid { flex-wrap:wrap }
   .filterGrid label { flex-basis:100%; margin:3px 0 }
-  .searchBar button { flex:1 }
+  .searchBar button { flex:1; min-width:max-content }
 }
 .checkoutGuide { display:flex; flex-wrap:wrap; align-items:center; gap:12px; background:#eef5ff; color:#314d72; padding:12px; border-radius:8px; font-size:13px }
 .checkoutGuide span { flex:1 1 220px }

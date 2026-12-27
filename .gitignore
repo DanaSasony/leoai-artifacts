@@ -5,3 +5,8 @@ __pycache__/
 *.db
 uploads/
 .DS_Store
+
+# Local presentation and discussion notes
+/presentation/
+/PRODUCT-QUESTIONS.md
+/product-questions.md
